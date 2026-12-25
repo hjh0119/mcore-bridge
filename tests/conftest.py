@@ -31,6 +31,7 @@ _preload_pip_cudnn()
 ACCEL_FILES = {
     'test_deepseek_v41_engram': 1,
     'test_deepseek_v41_packing_cp': 2,
+    'test_forward_parity_basic_families': 1,
     'test_mlp_padding_free_cp': 2,
     'test_gdn_sp_projection_params': 1,
     'test_glm5_hybrid': 1,
