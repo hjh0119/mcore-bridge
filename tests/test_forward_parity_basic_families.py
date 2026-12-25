@@ -142,11 +142,10 @@ def _tp2_parity_worker(rank, init_file, ckpt_dir, model_type):
     from megatron.core.tensor_parallel.random import model_parallel_cuda_manual_seed
     from transformers import AutoModelForCausalLM
 
+    import mcore_bridge  # noqa: F401
     from mcore_bridge.config import ModelConfig
     from mcore_bridge.config.parser import hf_to_mcore_config
     from mcore_bridge.model.register import get_mcore_model
-
-    import mcore_bridge  # noqa: F401
 
     torch.cuda.set_device(rank)
     dist.init_process_group('nccl', init_method=f'file://{init_file}', rank=rank, world_size=2)
