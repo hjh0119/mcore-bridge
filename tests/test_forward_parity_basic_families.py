@@ -1,5 +1,5 @@
 # Copyright (c) ModelScope Contributors. All rights reserved.
-"""Cross-family train/infer consistency for the generic ``llm`` bridge (Qwen3 dense + MoE).
+"""Cross-family train/infer consistency for the generic ``llm`` bridge (Qwen3 dense/MoE + Llama dense).
 
 Guards the two invariants a Megatron-trained checkpoint relies on when vLLM/Transformers later
 serve its export: (1) HF -> mcore forward logits match the HF reference on the same weights, and
@@ -42,7 +42,7 @@ def _parallel_context(tp=1):
 
 
 def _hf_config(model_type):
-    from transformers import Qwen3Config, Qwen3MoeConfig
+    from transformers import LlamaConfig, Qwen3Config, Qwen3MoeConfig
 
     common = dict(
         vocab_size=128,
@@ -61,6 +61,8 @@ def _hf_config(model_type):
     )
     if model_type == 'qwen3':
         return Qwen3Config(**common)
+    if model_type == 'llama':
+        return LlamaConfig(**common)
     return Qwen3MoeConfig(**common, moe_intermediate_size=32, num_experts=4, num_experts_per_tok=2,
                           decoder_sparse_step=1)
 
@@ -100,7 +102,7 @@ def _inputs(batch=2, sequence=5):
 
 
 @pytest.mark.parametrize('dtype', [torch.float32, torch.bfloat16], ids=['fp32', 'bf16'])
-@pytest.mark.parametrize('model_type', ['qwen3', 'qwen3_moe'])
+@pytest.mark.parametrize('model_type', ['qwen3', 'qwen3_moe', 'llama'])
 def test_hf_to_mcore_forward_logits_match_hf(model_type, dtype, tmp_path):
     """The mcore model loaded through the bridge must reproduce the HF logits on the same weights."""
     with _parallel_context():
@@ -114,15 +116,13 @@ def test_hf_to_mcore_forward_logits_match_hf(model_type, dtype, tmp_path):
 
 
 @pytest.mark.parametrize('dtype', [torch.float32, torch.bfloat16], ids=['fp32', 'bf16'])
-@pytest.mark.parametrize('model_type', ['qwen3', 'qwen3_moe'])
+@pytest.mark.parametrize('model_type', ['qwen3', 'qwen3_moe', 'llama'])
 def test_hf_to_mcore_to_hf_roundtrip_is_bit_exact(model_type, dtype, tmp_path):
     """Every tensor exported from mcore must match the source HF checkpoint bit-for-bit under its
     original key; a lost/renamed/narrowed tensor would otherwise be served silently by vLLM."""
     with _parallel_context():
         hf_model, config, mcore_model = _build_models(model_type, dtype, tmp_path)
-        exported = {}
-        for key, value in config.bridge._convert([mcore_model], {}, '', False, 'Exporting test: '):
-            exported[key] = value.load() if hasattr(value, 'load') else value
+        exported = dict(config.bridge.export_weights([mcore_model], target_device='cpu', disable_tqdm=True))
         # Compare against the on-disk checkpoint (the layout vLLM loads), not the runtime state_dict:
         # transformers 5.x rewrites MoE experts into the packed gate_up_proj/down_proj form at load.
         from safetensors.torch import load_file
